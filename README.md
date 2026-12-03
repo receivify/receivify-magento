@@ -37,10 +37,16 @@ In your Receivify dashboard create an **API key** (Dashboard → API keys) and c
 
 ## Support
 
+- Website: https://receivify.io
 - Documentation: https://receivify.io/docs
+- Terms of service: https://receivify.io/terms
 - Integration guide: https://receivify.io/integrations/magento
 - Help: https://receivify.io/support
 - Issues with this plugin: [open an issue](https://github.com/receivify/receivify-magento/issues)
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Security
 
@@ -63,10 +69,13 @@ Targets **Magento Open Source 2.4.x** (PHP 7.4 / 8.1+).
 
 ## How it works
 
-1. The customer picks **Bitcoin & crypto (Receivify)** at checkout and clicks
-   Place Order. Magento creates the order in `pending_payment`.
-2. The method renderer sends the browser to `/receivify/checkout/start`. That
-   controller creates a **fiat-priced** invoice (`POST /api/v1/invoices` with
+1. The customer picks **Bitcoin & crypto (Receivify)** at checkout, chooses a
+   coin and network from the cards shown (each with the coin's logo and a small
+   network badge, e.g. USDT with a Tron badge), and clicks Place Order. Magento
+   creates the order in `pending_payment`.
+2. The method renderer sends the browser to `/receivify/checkout/start?coin=<ticker>`.
+   That controller checks the coin is one you enabled (it comes from the
+   browser, so it is never trusted), then creates a **fiat-priced** invoice (`POST /api/v1/invoices` with
    `amount_fiat` + the order currency) with `reference` =
    `m2-<store token>-<increment id>`, then redirects to Receivify's hosted checkout.
 3. Receivify POSTs a **signed** webhook to `https://yourstore/receivify/webhook`.
@@ -97,15 +106,73 @@ bin/magento cache:flush
 `setup:upgrade` creates the `receivify_webhook_event` table from
 `etc/db_schema.xml`.
 
-Then **Stores → Configuration → Sales → Payment Methods → Receivify**:
+Then **Stores → Configuration → Sales → Payment Methods → Receivify**. Since
+1.4.1 the settings are split into six numbered groups, each with a one-line
+intro, and every field says what it does and its default:
 
-- **Enabled** → Yes
-- **Receivify API URL** — e.g. `https://receivify.io`
-- **API key** — your `rcv_live_…` key (stored encrypted)
-- **Webhook secret** — your `whsec_…` secret (stored encrypted)
-- **Settlement coin** — must be enabled *and* settleable in Receivify admin → Assets
-- **New order status** — the status while the payment is outstanding
-  (default `pending_payment`)
+1. **Connection** — *Turn on crypto payments*, *Receivify address* (default
+   `https://receivify.io`), *API key* (`rcv_live_…`, stored encrypted),
+   *Webhook secret* (`whsec_…`, stored encrypted), the *Check the connection*
+   button, the read-only *Your Receivify account* summary, and last the
+   *Old webhook secret* used only while rotating.
+2. **Coins** — *How customers pick a coin* (customer chooses, default, or one
+   fixed coin), *Accepted coins* (multiselect grouped by category; nothing
+   ticked = BTC, LTC, ETH, USDT (Tron), USDT (Ethereum), USDC (Base), SOL; each
+   needs a payout address in Receivify), *The one coin to charge in*,
+   *Group coins under headings*. A search box appears by itself above 8 coins.
+3. **Checkout** — *After the customer pays* (back automatically, default, or a
+   "Back to store" button only), *Wait before going back (seconds)* (0–30,
+   default 3), *Position in the payment list*.
+4. **Appearance** — *Payment option name* (per store view), *Coin list style*
+   (grid / list / dropdown), *Show logos next to coins*, *Show network badges*,
+   *Highlight colour* (`#rrggbb`, refused on save with a plain message
+   otherwise), *Custom CSS* (scoped to the picker with `.receivify-scope`,
+   comments and `<` removed, over 10,000 characters is refused).
+5. **Order handling** — status while waiting / once paid, what each payment
+   event does (see the table below), and which countries can use the method.
+6. **Advanced** — *Keep a troubleshooting log* (`var/log/receivify.log`;
+   never keys, secrets, signatures or bodies).
+
+Every field keeps its flat `payment/receivify_payments/<field>` path via
+`config_path`, so regrouping moved no stored value and all option values are
+unchanged.
+
+**Check the connection** checks the SAVED configuration: calls
+`GET /api/v1/settings` with your API key (account email, display currency,
+fee), reads `GET /api/v1/assets` to list which accepted coins can settle now,
+checks the webhook secret looks like `whsec_…`, and prints the webhook URL.
+Admin only (ACL `Magento_Payment::payment`, form key).
+
+**Your Receivify account** (default scope) reads `GET /api/v1/account` with the
+saved key, cached 5 minutes (Refresh skips the cache): plan and fee with the
+next fee tier, the masked account email, payout networks ready / missing and
+held payments, a warning when webhook deliveries are failing, 30-day activity,
+each feature as Unlocked / Locked with how to unlock it, and dashboard links.
+Every value comes from the response and is escaped. On no key, an error, a 404
+or invalid JSON it renders nothing.
+
+### Upgrading from 1.1
+
+1.1 had a single **Settlement coin**. On `setup:upgrade`, the data patch
+`Setup/Patch/Data/MigrateSingleCoin` sets **Coins = One fixed coin** for every
+scope that was already configured, keeping that coin as **Fixed coin** — your
+checkout does not change until you switch to *Customer chooses*. **Accepted
+coins** is pre-filled with your old coin plus the defaults.
+
+### The coin list and logos
+
+`etc/coins.php` (+ `coins.json`) and the logos in
+`view/frontend/web/assets/{coins,chains}/` are **generated** from the Receivify
+repository's real ticker list by `scripts/build-plugin-assets.mjs` — do not edit
+them by hand. The logos are bundled in the module and served by Magento's own
+static files, so the checkout never loads an image from Receivify (no
+third-party request, works offline). Restyle the picker with the
+`--receivify-*` CSS variables documented in
+`view/frontend/web/assets/receivify-coins.css`, e.g. in your theme:
+
+```css
+.receivify-coins { --receivify-accent: #1979c3; --receivify-radius: 4px; }
+```
 
 Finally, register `https://yourstore/receivify/webhook` in Receivify as a webhook
 endpoint. The same URL is also sent as the per-invoice `callback_url`, so
@@ -113,20 +180,111 @@ payments work even before an account-level endpoint exists.
 
 In your Receivify dashboard open **Webhooks → Send test** to confirm your store accepts the signed message, then place one small real order at the coin's minimum (a stablecoin on a cheap network costs a few cents in fees) and pay it from your own wallet.
 
+## 1.4.3: Fee Guard
+
+If you switch on **Fee Guard** in your Receivify dashboard (Settings, off by default), a coin whose network fee is unusually high is left out of the coin picker for a while and comes back by itself. The plugin reads it from the same assets answer it already uses for payout readiness (`fee_guard.hidden`): no extra request. If every coin would be hidden the full list stays, a fixed coin is never filtered, and a coin that was on the page when a customer opened it can still be paid. An older Receivify server, or an answer older than 15 minutes, changes nothing.
+
+## 1.4.2: payment details on the order
+
+Every order paid with Receivify carries a **Receivify payment** panel:
+
+- **Order total (locked)** — the invoice's own fiat amount and currency, fixed
+  when the invoice was created. Never a live conversion.
+- **Crypto amount** — amount, symbol and network, e.g. *25.123 USDC on Base*,
+  and what was received (with its value at that same locked rate).
+- **Transactions** — every incoming payment (partial payments and top-ups add
+  more), shortened for display with a **Copy** button and a link to the block
+  explorer Receivify returns for that chain (`payments[].explorer_url`; only
+  `http`/`https` links are ever printed). Confirmations per transaction.
+- **Status**, **paid time**, and an honest **Underpaid: … short** /
+  **Overpaid: … extra** line when the amount does not match.
+
+The details are stored on the order from the signed webhook (which now carries
+`asset`, `chain`, `decimals`, the locked fiat and `payments[]`), so the order
+pages make no API call. Later webhooks refresh them (more confirmations, extra
+payments). Repeated webhooks change nothing and add no note: each new
+transaction gets exactly one order note, with its explorer link. A webhook from
+an older Receivify without `payments` costs one read of the public status
+endpoint instead.
+
+Where it appears: the order's payment block — the admin order view
+(*Payment & Shipping Method*), the customer's **My Account → My Orders → order
+view**, order emails, and (as text rows with full transaction IDs) invoice and
+order PDFs. It is the module's own payment info block
+(`Block/Info.php`, template `view/base/templates/info/receivify.phtml`, set as
+`infoBlockType` in `etc/di.xml`). Stored on the order payment's additional
+information as `receivify_payment`. Strings are in `i18n/en_US.csv`. After
+upgrading run `bin/magento setup:upgrade` and `bin/magento setup:di:compile`.
+
+## 1.4.0: return delay and payout addresses
+
+- **After payment on the Receivify page** (Stores → Configuration → Sales → Payment Methods → Receivify): *Return to my store
+  automatically* after a delay of 0–30 seconds (default 3, what the hosted page
+  always did), or *Show a Back to store button only*. Sent on invoice create as
+  `return_redirect_seconds` (0 for the button), validated as a whole number and
+  clamped to 0–30.
+- **Payout addresses.** Receivify refuses to invoice a coin whose network has
+  no active payout address (409 `payout_address_missing`). Coins without one are left out of the checkout picker (`Config::getOfferedCoins()`), and when no accepted coin is ready the method is hidden at checkout (`Model/Config/ActiveValueHandler`, the method's `active` value). "Test connection" still lists every configured coin. The
+  readiness is read from the authenticated `GET /api/v1/assets`
+  (`payout_ready`) through `ReceivifyPayoutGate` in the bundled SDK: cached for
+  5 minutes; if Receivify is unreachable the last known state is kept for up to
+  an hour, then no coin is offered (fail safe). An invoice still refused with
+  `payout_address_missing` sends the customer back with "This coin isn't
+  available right now, please choose another" and re-reads the state.
+  Payout addresses can only be changed in the Receivify dashboard, never from
+  the store: the API key lives on the store server and must not be able to
+  redirect funds.
+- **On-site payment page designs** are a WooCommerce (and plain-php) feature:
+  this module always uses Receivify's hosted checkout, so it has no on-site
+  page to design.
+
+### Test
+1. Set *Return delay* to 10, pay a small order: the hosted paid screen counts
+   down 10 s and returns to the store. Choose *Back to store button only*: no
+   countdown, just the button. Type 45: it is saved as 30 (or refused).
+2. Remove the payout address of one accepted coin's network in the Receivify
+   dashboard: within 5 minutes that coin disappears from the checkout picker.
+   Remove them all: the payment method is hidden at checkout. Set them again:
+   it comes back within 5 minutes.
+
 ## Order-status mapping
 
-| Receivify event | Magento action |
-|---|---|
-| *(order placed)* | `pending_payment` (configurable) + history comment naming the invoice, amount and address |
-| `invoice.confirming` | history comment, no state change (do **not** ship) |
-| `invoice.paid`, `invoice.swept`, `sweep.sent` | offline-capture invoice created, order → `processing`, customer notified |
-| `invoice.partial`, `invoice.partial_expired` | history comment naming received vs expected base units |
-| `invoice.expired`, `invoice.cancelled` | `$order->cancel()` (stock returned) + comment |
-| `invoice.failed` | order held (`STATE_HOLDED`) + comment |
-| `test`, `forward.*`, anything unknown | 200, nothing changed |
+Configurable under **5. Order handling** (1.3.0). The defaults are the 1.2
+behaviour:
+
+| Receivify event | Default | Options |
+|---|---|---|
+| *(order placed)* | `pending_payment` (**New order status**) + history comment naming the invoice, amount and address | any "new" status |
+| `invoice.confirming` | history comment, no state change (do **not** ship) | comment, or put on hold |
+| `invoice.paid`, `invoice.swept`, `sweep.sent` | offline-capture invoice created, order → `processing`, customer notified | any status of the Processing state |
+| `invoice.partial`, `invoice.partial_expired` | history comment naming received vs expected base units | comment, or put on hold |
+| `invoice.expired` | `$order->cancel()` (stock returned) + comment | cancel, or comment only |
+| `invoice.cancelled` | `$order->cancel()` + comment | cancel, or comment only |
+| `invoice.failed` | order held + comment | hold, comment only, or cancel |
+| `test`, `forward.*`, anything unknown | 200, nothing changed | — |
+
+**Never downgraded:** an order that is already invoiced, shipped, processing,
+complete or closed is never moved by a non-payment event; it only gets a
+comment. A hold set by "payment detected" or "under-payment" is released
+automatically (`unhold()`) when the payment is confirmed, before invoicing.
 
 A payment that arrives for an already-cancelled or closed order does **not**
 silently reopen it: it adds a comment saying a human is needed.
+
+## Server-side hook (1.6.0)
+
+Payment happens on Receivify's hosted page, so there is no on-site live status.
+After each verified webhook updates the order, the module dispatches the
+Magento event `receivify_payment_status` with `order`, `status` (`paid`,
+`confirming`, `underpaid`, `underpaid_expired`, `expired`, `cancelled`,
+`failed`), `event` (e.g. `invoice.paid`) and `data` (the invoice). Observe it
+in your module's `etc/events.xml`:
+
+```xml
+<event name="receivify_payment_status">
+    <observer name="my_receivify" instance="My\Module\Observer\PaymentStatus"/>
+</event>
+```
 
 ## Webhook security
 
@@ -176,9 +334,23 @@ Receivify/Payments/
   Model/OrderUpdater.php               event -> order transition
   Model/StoreToken.php                 per-install token for unique invoice references
   Model/Ui/ConfigProvider.php          checkout config
-  Model/Adminhtml/Source/Asset.php     settlement-coin dropdown
+  Model/Coins.php                      the coin catalogue (reads etc/coins.php)
+  Model/Adminhtml/Source/Asset.php     coin options (Accepted coins / Fixed coin)
+  Model/Adminhtml/Source/CoinMode.php  customer chooses | one fixed coin
+  Model/Adminhtml/Source/PickerLayout.php, ReturnMode.php, HoldAction.php, CancelAction.php, FailedAction.php
+  Model/Appearance.php                 accent colour + custom CSS cleaning and scoping
+  Model/Config/Backend/AccentColor.php, CustomCss.php   validate / clean on save
+  Model/DebugLogger.php                optional var/log/receivify.log (redacting)
+  Block/Adminhtml/System/Config/TestConnection.php      the "Test connection" button
+  Controller/Adminhtml/Connection/Test.php              its admin endpoint
+  Block/Adminhtml/System/Config/AccountSummary.php      "Your Receivify account" summary
+  Model/AccountSummary.php             GET /api/v1/account, cached 5 minutes, fails soft
+  etc/adminhtml/routes.xml             admin route for it
+  Setup/Patch/Data/MigrateSingleCoin.php  1.1 -> 1.2 settings migration
+  etc/coins.php, coins.json            GENERATED coin list
   Lib/Receivify.php                    the shared PHP SDK (vendored)
-  view/frontend/…                      layout, method renderer, template
+  view/frontend/…                      layout, method renderer (coin picker), template
+  view/frontend/web/assets/            GENERATED logos + picker CSS
 ```
 
 The payment method itself is a `Magento\Payment\Model\Method\Adapter` virtual
@@ -189,7 +361,7 @@ money moves on-chain and the webhook reports it.
 ## Not verified
 
 This module has **not** been installed or run against a live Magento instance.
-Every PHP file passes `php -l` and the structure follows 2.4 conventions, but the
+Every PHP file passes the repo's syntax self-check (`node scripts/check-php-balance.mjs`, `php -l` when PHP is installed) and the structure follows 2.4 conventions, but the
 following have not been exercised:
 
 - `bin/magento setup:upgrade` / `setup:di:compile` completing cleanly (in
@@ -197,6 +369,14 @@ following have not been exercised:
   validates against your Magento version),
 - the payment method appearing on the checkout page and the Knockout renderer
   binding,
+- the coin picker rendering (Knockout template, `ko foreach`), the 1.3.0
+  grouping, search, layouts and the `<style>` text binding for custom CSS,
+- the optgroups in the Accepted coins multiselect, the `config_path` fields
+  inside the sub-groups, the Test connection button and its admin route, the
+  debug log virtual types in `di.xml`, and the source model
+  `Magento\Sales\Model\Config\Source\Order\Status\Processing`, the
+  `Setup/Patch/Data/MigrateSingleCoin` data patch, and the static asset URLs
+  (`Receivify_Payments::assets/...`) after `setup:static-content:deploy`,
 - `restoreQuote()` behaviour on a failed invoice create,
 - the offline-capture invoice + `processing` transition and the emails it sends,
 - `$request->getContent()` returning the untouched raw body on your stack (there

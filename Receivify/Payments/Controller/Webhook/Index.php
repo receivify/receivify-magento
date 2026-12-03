@@ -30,6 +30,7 @@ use Magento\Framework\Controller\ResultFactory;
 use Magento\Framework\Controller\ResultInterface;
 use Psr\Log\LoggerInterface;
 use Receivify\Payments\Model\Config;
+use Receivify\Payments\Model\DebugLogger;
 use Receivify\Payments\Model\EventGuard;
 use Receivify\Payments\Model\OrderUpdater;
 use Receivify\Payments\Model\StoreToken;
@@ -57,6 +58,9 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
     /** @var StoreToken */
     private $storeToken;
 
+    /** @var DebugLogger */
+    private $debug;
+
     public function __construct(
         RequestInterface $request,
         ResultFactory $resultFactory,
@@ -64,7 +68,8 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
         EventGuard $eventGuard,
         OrderUpdater $orderUpdater,
         LoggerInterface $logger,
-        StoreToken $storeToken
+        StoreToken $storeToken,
+        DebugLogger $debug
     ) {
         $this->request = $request;
         $this->resultFactory = $resultFactory;
@@ -73,6 +78,7 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
         $this->orderUpdater = $orderUpdater;
         $this->logger = $logger;
         $this->storeToken = $storeToken;
+        $this->debug = $debug;
     }
 
     /** No form key on a machine callback. */
@@ -102,6 +108,11 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
         // 2. Verify before trusting anything at all.
         $event = $this->config->createClient()->readWebhook($raw, $header);
         if ($event === null) {
+            // Never the header or the body: the size and whether a header came.
+            $this->debug->debug('webhook rejected: signature verification failed', [
+                'bytes' => strlen($raw),
+                'has_header' => $header !== '',
+            ]);
             $this->logger->warning('Receivify: webhook rejected — signature verification failed.');
             return $this->respond(401, 'bad signature');
         }
@@ -109,6 +120,11 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
         $name = \Receivify::eventName($event);
         $data = \Receivify::webhookData($event);
         $dedupeKey = \Receivify::dedupeKey($event);           // "invoice.paid:42"
+        $this->debug->debug('webhook verified', [
+            'event' => $name,
+            'dedupe' => $dedupeKey,
+            'invoice' => isset($data['id']) ? (string) $data['id'] : '',
+        ]);
         // The reference is `m2-<store token>-<increment id>` (or a bare increment
         // id on invoices created before that). Another shop's invoice maps to
         // null and is acknowledged without touching any order here.
@@ -124,6 +140,7 @@ class Index implements HttpPostActionInterface, CsrfAwareActionInterface
         //    A database error is NOT a duplicate: answer 500 so Receivify retries.
         try {
             if (!$this->eventGuard->claim($dedupeKey, $incrementId)) {
+                $this->debug->debug('webhook duplicate, ignored', ['dedupe' => $dedupeKey, 'order' => $incrementId]);
                 return $this->respond(200, 'duplicate');
             }
         } catch (\Exception $e) {

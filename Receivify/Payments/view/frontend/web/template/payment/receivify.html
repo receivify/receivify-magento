@@ -1,12 +1,20 @@
 <!--
-    Receivify for Magento 2 — the checkout payment option.
+    Receivify for Magento 2 — the checkout payment option, with the coin picker:
+    one radio card per accepted coin (logo + symbol + network badge). Real radios
+    in a fieldset with a legend, so arrow keys and screen readers work. Styles:
+    view/frontend/web/assets/receivify-coins.css (--receivify-* variables).
+
+    Optional: grouped by category (a title per group), a search box above
+    `searchThreshold` coins, a list layout, or a compact <select>. The merchant's
+    custom CSS is placed with a text binding inside .receivify-scope, already
+    scoped to it server-side.
 -->
 <div class="payment-method" data-bind="css: {'_active': (getCode() == isChecked())}">
     <div class="payment-method-title field choice">
         <input type="radio"
                name="payment[method]"
                class="radio"
-               data-bind="attr: {'id': getCode()}, value: getCode(), checked: isChecked, click: selectPaymentMethod, visible: isRadioButtonVisible()"/>
+               data-bind="attr: {'id': getCode()}, value: getCode(), checked: isChecked, click: selectPaymentMethod, visible: isRadioButtonVisible()">
         <label class="label" data-bind="attr: {'for': getCode()}">
             <span data-bind="text: getTitle()"></span>
         </label>
@@ -15,6 +23,56 @@
     <div class="payment-method-content">
         <!-- ko foreach: getRegion('messages') -->
         <!-- ko template: getTemplate() --><!-- /ko -->
+        <!-- /ko -->
+
+        <!-- ko if: hasPicker() -->
+        <div class="receivify-scope" data-bind="attr: {style: accentStyle()}">
+            <!-- ko if: hasCustomCss() -->
+            <style data-bind="text: getCustomCss()"></style>
+            <!-- /ko -->
+
+            <fieldset class="receivify-coins" data-bind="css: pickerCss()">
+                <legend class="receivify-coins__legend" data-bind="text: getLegend()"></legend>
+
+                <!-- ko if: isCompact() -->
+                <select class="receivify-coins__select" name="receivify_coin"
+                        data-bind="options: getCoins(), optionsText: 'label', optionsValue: 'id', value: selectedCoin, attr: {'aria-label': getLegend()}"></select>
+                <!-- /ko -->
+
+                <!-- ko ifnot: isCompact() -->
+                <!-- ko if: showSearch() -->
+                <input type="search" class="receivify-coins__search" autocomplete="off"
+                       data-bind="textInput: searchQuery, event: {keydown: searchKeydown}, attr: {placeholder: getSearchPlaceholder(), 'aria-label': getSearchPlaceholder()}">
+                <!-- /ko -->
+
+                <!-- ko foreach: {data: getSections(), as: 'section'} -->
+                <div class="receivify-coins__group" data-bind="visible: $parent.sectionVisible(section)">
+                    <!-- ko if: section.label -->
+                    <p class="receivify-coins__group-title" data-bind="text: section.label"></p>
+                    <!-- /ko -->
+                    <div class="receivify-coins__grid" data-bind="foreach: {data: section.coins, as: 'coin'}">
+                        <label class="receivify-coin" data-bind="attr: {'for': $parents[1].coinInputId(coin)}, visible: $parents[1].matches(coin)">
+                            <input class="receivify-coin__input" type="radio" name="receivify_coin"
+                                   data-bind="attr: {'id': $parents[1].coinInputId(coin)}, value: coin.id, checked: $parents[1].selectedCoin">
+                            <span class="receivify-coin__icon" aria-hidden="true">
+                                <img class="receivify-coin__logo" width="32" height="32" alt="" loading="lazy" decoding="async" data-bind="attr: {src: coin.logo}"/>
+                                <!-- ko if: coin.chain_logo -->
+                                <img class="receivify-coin__badge" width="16" height="16" alt="" loading="lazy" decoding="async" data-bind="attr: {src: coin.chain_logo}"/>
+                                <!-- /ko -->
+                            </span>
+                            <span class="receivify-coin__text">
+                                <span class="receivify-coin__symbol" data-bind="text: coin.symbol"></span>
+                                <span class="receivify-coin__network" data-bind="text: coin.network"></span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+                <!-- /ko -->
+
+                <p class="receivify-coins__empty" data-bind="visible: noMatch(), text: getNoMatch()"></p>
+                <!-- /ko -->
+            </fieldset>
+        </div>
         <!-- /ko -->
 
         <div class="payment-method-note" data-bind="text: getInstructions()"></div>
@@ -29,7 +87,7 @@
             <div class="primary">
                 <button class="action primary checkout"
                         type="submit"
-                        data-bind="click: placeOrder, attr: {title: $t('Place Order')}, css: {disabled: !isPlaceOrderActionAllowed()}"
+                        data-bind="click: placeOrder, attr: {title: $t('Place Order')}, css: {disabled: !isPlaceOrderActionAllowed()}, enable: (getCode() == isChecked())"
                         disabled>
                     <span data-bind="i18n: 'Place Order'"></span>
                 </button>

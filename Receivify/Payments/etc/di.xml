@@ -13,7 +13,8 @@
         <arguments>
             <argument name="code" xsi:type="const">Receivify\Payments\Model\Ui\ConfigProvider::CODE</argument>
             <argument name="formBlockType" xsi:type="string">Magento\Payment\Block\Form</argument>
-            <argument name="infoBlockType" xsi:type="string">Magento\Payment\Block\Info</argument>
+            <!-- 1.4.2: the "Receivify payment" panel (locked fiat, coin, txids) wherever the payment is shown. -->
+            <argument name="infoBlockType" xsi:type="string">Receivify\Payments\Block\Info</argument>
             <argument name="valueHandlerPool" xsi:type="object">ReceivifyPaymentsValueHandlerPool</argument>
         </arguments>
     </virtualType>
@@ -22,6 +23,8 @@
         <arguments>
             <argument name="handlers" xsi:type="array">
                 <item name="default" xsi:type="string">ReceivifyPaymentsConfigValueHandler</item>
+                <!-- Hidden at checkout when no accepted coin has an active payout address. -->
+                <item name="active" xsi:type="string">Receivify\Payments\Model\Config\ActiveValueHandler</item>
             </argument>
         </arguments>
     </virtualType>
@@ -37,5 +40,30 @@
             <argument name="methodCode" xsi:type="const">Receivify\Payments\Model\Ui\ConfigProvider::CODE</argument>
         </arguments>
     </virtualType>
+
+    <!--
+        Debug log: var/log/receivify.log, written only while "Debug logging" is
+        on (Model/DebugLogger checks the setting and redacts secrets).
+    -->
+    <virtualType name="ReceivifyDebugHandler" type="Magento\Framework\Logger\Handler\Base">
+        <arguments>
+            <argument name="fileName" xsi:type="string">/var/log/receivify.log</argument>
+        </arguments>
+    </virtualType>
+
+    <virtualType name="ReceivifyDebugMonolog" type="Magento\Framework\Logger\Monolog">
+        <arguments>
+            <argument name="name" xsi:type="string">receivify</argument>
+            <argument name="handlers" xsi:type="array">
+                <item name="receivify" xsi:type="object">ReceivifyDebugHandler</item>
+            </argument>
+        </arguments>
+    </virtualType>
+
+    <type name="Receivify\Payments\Model\DebugLogger">
+        <arguments>
+            <argument name="logger" xsi:type="object">ReceivifyDebugMonolog</argument>
+        </arguments>
+    </type>
 
 </config>

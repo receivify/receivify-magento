@@ -3,7 +3,7 @@
     "description": "Accept Bitcoin and crypto in Magento 2 via Receivify. Non-custodial, fiat-priced, signed webhooks.",
     "type": "magento2-module",
     "license": "MIT",
-    "version": "1.0.0",
+    "version": "1.4.4",
     "require": {
         "php": "~7.4.0||~8.1.0||~8.2.0||~8.3.0",
         "ext-curl": "*",

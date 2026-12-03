@@ -14,8 +14,24 @@
                 <model>ReceivifyPaymentsFacade</model>
                 <title>Bitcoin &amp; crypto (Receivify)</title>
                 <order_status>pending_payment</order_status>
+                <return_mode>auto</return_mode>
+                <return_delay>3</return_delay>
                 <api_url>https://receivify.io</api_url>
+                <coin_mode>choose</coin_mode>
+                <assets_enabled>btc,ltc,eth,usdt_tron,usdt,usdc_base,sol</assets_enabled>
                 <asset>btc</asset>
+                <picker_layout>grid</picker_layout>
+                <group_by_category>0</group_by_category>
+                <show_logos>1</show_logos>
+                <show_badges>1</show_badges>
+                <accent_color></accent_color>
+                <action_confirming>comment</action_confirming>
+                <paid_status>processing</paid_status>
+                <action_underpaid>comment</action_underpaid>
+                <action_expired>cancel</action_expired>
+                <action_cancelled>cancel</action_cancelled>
+                <action_failed>hold</action_failed>
+                <debug>0</debug>
                 <allowspecific>0</allowspecific>
                 <sort_order>90</sort_order>
                 <is_gateway>1</is_gateway>

@@ -1,88 +1,308 @@
 <?xml version="1.0"?>
 <!--
     Stores → Configuration → Sales → Payment Methods → Receivify.
+
+    Every field lives in a sub-group (Connection, Coins, Checkout, Appearance,
+    Order handling, Advanced) to keep the screen easy to scan. Each field's
+    config_path pins it to the flat payment/receivify_payments/<field> path,
+    which Model/Config reads, so regrouping never moves a stored value.
+    Option values are unchanged since 1.2; only labels and grouping changed.
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
     <system>
         <section id="payment">
-            <group id="receivify_payments" translate="label" type="text" sortOrder="90"
-                   showInDefault="1" showInWebsite="1" showInStore="0">
+            <group id="receivify_payments" translate="label comment" type="text" sortOrder="90"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Receivify (Bitcoin &amp; crypto)</label>
+                <comment>Let customers pay in Bitcoin and other crypto. The money goes straight to your own wallets. Start with Connection, then pick your coins.</comment>
 
-                <field id="active" translate="label" type="select" sortOrder="10"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Enabled</label>
-                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                </field>
-
-                <field id="title" translate="label" type="text" sortOrder="20"
-                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
-                    <label>Title</label>
-                    <comment>Shown to the customer at checkout.</comment>
-                </field>
-
-                <field id="api_url" translate="label comment" type="text" sortOrder="30"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Receivify API URL</label>
-                    <comment>Base URL of your Receivify instance, e.g. https://receivify.io</comment>
-                    <validate>required-entry validate-url</validate>
-                </field>
-
-                <field id="api_key" translate="label comment" type="obscure" sortOrder="40"
+                <!-- ============================================ Connection -->
+                <group id="receivify_connection" translate="label comment" type="text" sortOrder="10"
                        showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>API key</label>
-                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
-                    <comment>Your rcv_live_... key. Stored encrypted; never sent to the browser.</comment>
-                </field>
+                    <label>1. Connection</label>
+                    <attribute type="expanded">1</attribute>
+                    <comment><![CDATA[Connect your store to your Receivify account. Then, in your Receivify dashboard, add <code>https://yourstore/receivify/webhook</code> as a webhook. Payout addresses (where your money goes) are set in the Receivify dashboard only, never here; a coin without one is hidden at checkout.]]></comment>
 
-                <field id="webhook_secret" translate="label comment" type="obscure" sortOrder="50"
+                    <field id="active" translate="label comment" type="select" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Turn on crypto payments</label>
+                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                        <config_path>payment/receivify_payments/active</config_path>
+                        <comment>Yes = customers see the crypto option at checkout. It stays hidden while none of your coins has a payout address. Default: No.</comment>
+                    </field>
+
+                    <field id="api_url" translate="label comment" type="text" sortOrder="20"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Receivify address</label>
+                        <validate>required-entry validate-url</validate>
+                        <config_path>payment/receivify_payments/api_url</config_path>
+                        <comment>The web address of your Receivify account. Default: https://receivify.io (only change it if you run your own Receivify server).</comment>
+                    </field>
+
+                    <field id="api_key" translate="label comment" type="obscure" sortOrder="30"
+                           showInDefault="1" showInWebsite="1" showInStore="0">
+                        <label>API key</label>
+                        <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                        <config_path>payment/receivify_payments/api_key</config_path>
+                        <comment>Starts with rcv_live_. Copy it from your Receivify dashboard. Stored encrypted and never shown to customers.</comment>
+                    </field>
+
+                    <field id="webhook_secret" translate="label comment" type="obscure" sortOrder="40"
+                           showInDefault="1" showInWebsite="1" showInStore="0">
+                        <label>Webhook secret</label>
+                        <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                        <config_path>payment/receivify_payments/webhook_secret</config_path>
+                        <comment>Starts with whsec_. Copy it from Webhooks in your Receivify dashboard. It proves payment updates really come from Receivify; without it orders are never marked paid.</comment>
+                    </field>
+
+                    <field id="test_connection" translate="label comment" type="button" sortOrder="50"
+                           showInDefault="1" showInWebsite="0" showInStore="0">
+                        <label>Check the connection</label>
+                        <frontend_model>Receivify\Payments\Block\Adminhtml\System\Config\TestConnection</frontend_model>
+                        <comment>Click Save Config first, then this button. It shows your Receivify account, which coins can be paid right now, and whether the webhook secret looks right.</comment>
+                    </field>
+
+                    <!-- Read-only. Renders nothing until the saved key can read /api/v1/account. -->
+                    <field id="account_summary" translate="label" type="text" sortOrder="60"
+                           showInDefault="1" showInWebsite="0" showInStore="0">
+                        <label>Your Receivify account</label>
+                        <frontend_model>Receivify\Payments\Block\Adminhtml\System\Config\AccountSummary</frontend_model>
+                    </field>
+
+                    <field id="webhook_secret_previous" translate="label comment" type="obscure" sortOrder="90"
+                           showInDefault="1" showInWebsite="1" showInStore="0">
+                        <label>Old webhook secret (only while changing it)</label>
+                        <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                        <config_path>payment/receivify_payments/webhook_secret_previous</config_path>
+                        <comment>Normally empty. When you replace the webhook secret, paste the old one here so no payment update is missed, then clear it after 24 hours.</comment>
+                    </field>
+                </group>
+
+                <!-- ================================================= Coins -->
+                <group id="receivify_coins" translate="label comment" type="text" sortOrder="20"
                        showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Webhook secret</label>
-                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
-                    <comment>Your whsec_... secret. Every callback is verified against it before the order is touched.</comment>
-                </field>
+                    <label>2. Coins</label>
+                    <comment>Choose which coins customers can pay with.</comment>
 
-                <field id="webhook_secret_previous" translate="label comment" type="obscure" sortOrder="60"
+                    <field id="coin_mode" translate="label comment" type="select" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>How customers pick a coin</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\CoinMode</source_model>
+                        <config_path>payment/receivify_payments/coin_mode</config_path>
+                        <comment>Default: the customer chooses from your accepted coins. "One fixed coin" charges every order in a single coin and shows no choice.</comment>
+                    </field>
+
+                    <field id="assets_enabled" translate="label comment" type="multiselect" sortOrder="20"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Accepted coins</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\Asset</source_model>
+                        <config_path>payment/receivify_payments/assets_enabled</config_path>
+                        <can_be_empty>1</can_be_empty>
+                        <comment>Ctrl-click (Cmd-click on Mac) to pick several, e.g. Bitcoin and USDT (Tron). Each coin also needs a payout address in Receivify. Nothing picked = BTC, LTC, ETH, USDT (Tron), USDT (Ethereum), USDC (Base), SOL.</comment>
+                        <depends><field id="coin_mode">choose</field></depends>
+                    </field>
+
+                    <field id="asset" translate="label comment" type="select" sortOrder="30"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>The one coin to charge in</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\Asset</source_model>
+                        <config_path>payment/receivify_payments/asset</config_path>
+                        <comment>Every order is paid in this coin. It needs a payout address in Receivify. Default: Bitcoin (BTC).</comment>
+                        <depends><field id="coin_mode">fixed</field></depends>
+                    </field>
+
+                    <field id="group_by_category" translate="label comment" type="select" sortOrder="40"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Group coins under headings</label>
+                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                        <config_path>payment/receivify_payments/group_by_category</config_path>
+                        <comment>Yes = headings like "Popular" and "Stablecoins" above the coins. A search box appears by itself when you accept more than 8 coins. Default: No.</comment>
+                        <depends><field id="coin_mode">choose</field></depends>
+                    </field>
+                </group>
+
+                <!-- ============================================== Checkout -->
+                <group id="receivify_checkout" translate="label comment" type="text" sortOrder="30"
                        showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Previous webhook secret</label>
-                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
-                    <comment><![CDATA[Only while a rotation is inside its grace window (24h by default). Receivify signs with the <strong>current</strong> secret, but the previous one stays acceptable until it expires, so a receiver must accept either. Clear this afterwards.]]></comment>
-                </field>
+                    <label>3. Checkout</label>
+                    <comment>Customers place the order in your store, pay on Receivify's secure payment page, then come back to your store.</comment>
 
-                <field id="asset" translate="label comment" type="select" sortOrder="70"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Settlement coin</label>
-                    <source_model>Receivify\Payments\Model\Adminhtml\Source\Asset</source_model>
-                    <comment>The coin customers pay in. It must be enabled AND settleable in your Receivify admin.</comment>
-                </field>
+                    <field id="return_mode" translate="label comment" type="select" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>After the customer pays</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\ReturnMode</source_model>
+                        <config_path>payment/receivify_payments/return_mode</config_path>
+                        <comment>Send them back to your order confirmation page by itself, or only show a "Back to store" button. Default: back automatically.</comment>
+                    </field>
 
-                <field id="order_status" translate="label comment" type="select" sortOrder="80"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>New order status</label>
-                    <source_model>Magento\Sales\Model\Config\Source\Order\Status\NewStatus</source_model>
-                    <comment>The status an order gets while it waits for the crypto payment.</comment>
-                </field>
+                    <field id="return_delay" translate="label comment" type="text" sortOrder="20"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Wait before going back (seconds)</label>
+                        <frontend_class>validate-digits validate-digits-range digits-range-0-30</frontend_class>
+                        <config_path>payment/receivify_payments/return_delay</config_path>
+                        <comment>A whole number from 0 to 30, e.g. 5. 0 = show the button only. Default: 3 seconds.</comment>
+                        <depends><field id="return_mode">auto</field></depends>
+                    </field>
 
-                <field id="sort_order" translate="label" type="text" sortOrder="90"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Sort order</label>
-                    <frontend_class>validate-number</frontend_class>
-                </field>
+                    <field id="sort_order" translate="label comment" type="text" sortOrder="30"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Position in the payment list</label>
+                        <frontend_class>validate-digits</frontend_class>
+                        <config_path>payment/receivify_payments/sort_order</config_path>
+                        <comment>Lower numbers appear higher among your payment methods, e.g. 1 = first. Default: 90.</comment>
+                    </field>
+                </group>
 
-                <field id="allowspecific" translate="label" type="allowspecific" sortOrder="100"
-                       showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
-                    <label>Payment from applicable countries</label>
-                    <source_model>Magento\Payment\Model\Config\Source\Allspecificcountries</source_model>
-                </field>
+                <!-- ============================================ Appearance -->
+                <group id="receivify_appearance" translate="label comment" type="text" sortOrder="40"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>4. Appearance</label>
+                    <comment>How the crypto option and the coin list look at checkout.</comment>
 
-                <field id="specificcountry" translate="label" type="multiselect" sortOrder="110"
+                    <field id="title" translate="label comment" type="text" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                        <label>Payment option name</label>
+                        <config_path>payment/receivify_payments/title</config_path>
+                        <comment>The name customers see in the list of payment methods. Default: Bitcoin &amp; crypto (Receivify).</comment>
+                    </field>
+
+                    <field id="picker_layout" translate="label comment" type="select" sortOrder="20"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Coin list style</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\PickerLayout</source_model>
+                        <config_path>payment/receivify_payments/picker_layout</config_path>
+                        <comment>Cards in a grid, one coin per row, or a dropdown. Not used with "One fixed coin". Default: grid.</comment>
+                    </field>
+
+                    <field id="show_logos" translate="label comment" type="select" sortOrder="30"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Show logos next to coins</label>
+                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                        <config_path>payment/receivify_payments/show_logos</config_path>
+                        <comment>The coin's logo, e.g. the orange Bitcoin "B". Default: Yes.</comment>
+                    </field>
+
+                    <field id="show_badges" translate="label comment" type="select" sortOrder="40"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Show network badges</label>
+                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                        <config_path>payment/receivify_payments/show_badges</config_path>
+                        <comment>A small logo of the network on each coin, e.g. Tron on USDT, so customers send on the right one. Default: Yes.</comment>
+                    </field>
+
+                    <field id="accent_color" translate="label comment" type="text" sortOrder="50"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Highlight colour</label>
+                        <backend_model>Receivify\Payments\Model\Config\Backend\AccentColor</backend_model>
+                        <config_path>payment/receivify_payments/accent_color</config_path>
+                        <comment>Border colour of the selected coin: # and 6 letters/digits, e.g. #1979c3. Leave empty for the default.</comment>
+                    </field>
+
+                    <field id="custom_css" translate="label comment" type="textarea" sortOrder="90"
+                           showInDefault="1" showInWebsite="1" showInStore="0">
+                        <label>Custom CSS (for developers)</label>
+                        <backend_model>Receivify\Payments\Model\Config\Backend\CustomCss</backend_model>
+                        <config_path>payment/receivify_payments/custom_css</config_path>
+                        <comment><![CDATA[Normally empty. Styles the coin list only, e.g. <code>.receivify-coin { border-radius: 4px; }</code>. Up to 10,000 characters; comments and the &lt; character are removed.]]></comment>
+                    </field>
+                </group>
+
+                <!-- ======================================== Order handling -->
+                <group id="receivify_status" translate="label comment" type="text" sortOrder="50"
                        showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Payment from specific countries</label>
-                    <source_model>Magento\Directory\Model\Config\Source\Country</source_model>
-                    <can_be_empty>1</can_be_empty>
-                    <depends><field id="allowspecific">1</field></depends>
-                </field>
+                    <label>5. Order handling</label>
+                    <comment>What happens to the order at each step of the payment. An order that is already paid, shipped or complete is never changed; it only gets a note.</comment>
+
+                    <field id="order_status" translate="label comment" type="select" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Status while waiting for payment</label>
+                        <source_model>Magento\Sales\Model\Config\Source\Order\Status\NewStatus</source_model>
+                        <config_path>payment/receivify_payments/order_status</config_path>
+                        <comment>The order's status from when it is placed until the payment arrives. Don't ship yet. Default: Pending Payment.</comment>
+                    </field>
+
+                    <field id="paid_status" translate="label comment" type="select" sortOrder="20"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Status once paid</label>
+                        <source_model>Magento\Sales\Model\Config\Source\Order\Status\Processing</source_model>
+                        <config_path>payment/receivify_payments/paid_status</config_path>
+                        <comment>The order gets an invoice and this status, and is ready to ship. Default: Processing.</comment>
+                    </field>
+
+                    <field id="action_confirming" translate="label comment" type="select" sortOrder="30"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>When a payment is seen but not yet confirmed</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\HoldAction</source_model>
+                        <config_path>payment/receivify_payments/action_confirming</config_path>
+                        <comment>The money is on its way but not final. A hold is lifted by itself once it is confirmed. Default: add a note only.</comment>
+                    </field>
+
+                    <field id="action_underpaid" translate="label comment" type="select" sortOrder="40"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>When the customer pays too little</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\HoldAction</source_model>
+                        <config_path>payment/receivify_payments/action_underpaid</config_path>
+                        <comment>The note shows how much arrived and how much was due. Default: add a note only.</comment>
+                    </field>
+
+                    <field id="action_expired" translate="label comment" type="select" sortOrder="50"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>When time to pay runs out</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\CancelAction</source_model>
+                        <config_path>payment/receivify_payments/action_expired</config_path>
+                        <comment>The customer did not pay in time. Cancelling puts the items back in stock. Default: cancel the order.</comment>
+                    </field>
+
+                    <field id="action_cancelled" translate="label comment" type="select" sortOrder="60"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>When the payment is cancelled</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\CancelAction</source_model>
+                        <config_path>payment/receivify_payments/action_cancelled</config_path>
+                        <comment>The payment was cancelled in Receivify. Default: cancel the order.</comment>
+                    </field>
+
+                    <field id="action_failed" translate="label comment" type="select" sortOrder="70"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>When the payment can't be completed</label>
+                        <source_model>Receivify\Payments\Model\Adminhtml\Source\FailedAction</source_model>
+                        <config_path>payment/receivify_payments/action_failed</config_path>
+                        <comment>Rare: Receivify could not finish moving the money to you. Default: put the order on hold so you can check it.</comment>
+                    </field>
+
+                    <field id="allowspecific" translate="label comment" type="allowspecific" sortOrder="80"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Which countries can use it</label>
+                        <source_model>Magento\Payment\Model\Config\Source\Allspecificcountries</source_model>
+                        <config_path>payment/receivify_payments/allowspecific</config_path>
+                        <comment>Based on the customer's billing country. Default: all allowed countries.</comment>
+                    </field>
+
+                    <field id="specificcountry" translate="label comment" type="multiselect" sortOrder="90"
+                           showInDefault="1" showInWebsite="1" showInStore="0">
+                        <label>Only these countries</label>
+                        <source_model>Magento\Directory\Model\Config\Source\Country</source_model>
+                        <config_path>payment/receivify_payments/specificcountry</config_path>
+                        <can_be_empty>1</can_be_empty>
+                        <comment>Ctrl-click (Cmd-click on Mac) to pick several.</comment>
+                        <depends><field id="allowspecific">1</field></depends>
+                    </field>
+                </group>
+
+                <!-- ============================================== Advanced -->
+                <group id="receivify_developer" translate="label comment" type="text" sortOrder="60"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>6. Advanced</label>
+                    <comment>Troubleshooting only. You can leave this alone.</comment>
+
+                    <field id="debug" translate="label comment" type="select" sortOrder="10"
+                           showInDefault="1" showInWebsite="1" showInStore="0" canRestore="1">
+                        <label>Keep a troubleshooting log</label>
+                        <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                        <config_path>payment/receivify_payments/debug</config_path>
+                        <comment>Yes = writes payment steps to var/log/receivify.log (never keys or secrets). Turn on only when support asks. Default: No.</comment>
+                    </field>
+                </group>
             </group>
         </section>
     </system>

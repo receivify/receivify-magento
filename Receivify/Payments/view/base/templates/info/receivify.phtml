@@ -1,0 +1,19 @@
+<?php
+/**
+ * Receivify for Magento 2 — payment info (admin order view, customer order
+ * view, emails). The method title, then the "Receivify payment" panel.
+ *
+ * getPanelHtml() is escaped by \Receivify::paymentPanelHtml() (htmlspecialchars
+ * on every value, http/https-only explorer links).
+ *
+ * @var \Receivify\Payments\Block\Info $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+?>
+<?= $escaper->escapeHtml($block->getMethod()->getTitle()) ?>
+<?php $panel = $block->getPanelHtml(); ?>
+<?php if ($panel !== ''): ?>
+<div class="receivify-payment-info" style="margin-top:8px">
+    <?= /* @noEscape */ $panel ?>
+</div>
+<?php endif; ?>

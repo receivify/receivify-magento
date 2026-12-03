@@ -20,7 +20,7 @@ use Magento\Framework\FlagManager;
 class StoreToken
 {
     private const FLAG = 'receivify_store_token';
-    private const PLATFORM = 'm2';
+    public const PLATFORM = 'm2';
 
     /** @var FlagManager */
     private $flagManager;

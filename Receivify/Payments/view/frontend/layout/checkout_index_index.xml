@@ -1,9 +1,14 @@
 <?xml version="1.0"?>
 <!--
-    Register the Receivify payment method renderer with the checkout component.
+    Register the Receivify payment method renderer with the checkout component,
+    and load the coin picker's stylesheet.
 -->
 <page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <head>
+        <!-- The coin picker's radio cards (bundled; one source with the other Receivify plugins). -->
+        <css src="Receivify_Payments::assets/receivify-coins.css"/>
+    </head>
     <body>
         <referenceBlock name="checkout.root">
             <arguments>
