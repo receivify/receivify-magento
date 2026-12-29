@@ -2,6 +2,11 @@
 
 All notable changes to Receivify for Magento 2. Versions follow [semver](https://semver.org).
 
+## 1.4.5 (2026-12-26)
+
+- **Security: a paid invoice completes an order only when its price and currency cover the order's current total.** If the total went up after the invoice was made, the order is flagged for review instead.
+- A webhook counts as paid only when the invoice in it is itself paid; a forwarded part payment never completes an order (bundled PHP library).
+
 ## 1.4.4 (2026-12-03)
 
 - **Fix (important): the Place Order button stayed disabled** for the Receivify payment method, so customers could not complete a Receivify order. The button now enables when the method is selected, as Magento's own payment templates do. 1.0.0 to 1.4.3 are affected; please update.

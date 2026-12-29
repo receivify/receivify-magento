@@ -100,7 +100,8 @@ class OrderUpdater
 
         $invoiceId = isset($data['id']) ? (string) $data['id'] : '';
         $storeId = (int) $order->getStoreId();
-        $kind = \Receivify::classifyEvent($eventName);
+        // Pass $data: a "paid" event only counts when data.status is paid/swept.
+        $kind = \Receivify::classifyEvent($eventName, $data);
         $this->debug->debug('applying event', [
             'event' => $eventName,
             'kind' => $kind,
@@ -121,6 +122,17 @@ class OrderUpdater
         if ($kind !== 'paid' && $kind !== 'test' && $kind !== 'ignore' && $this->isSettled($order)) {
             $this->comment($order, 'Receivify: ' . $eventName . ' received for an order that is already paid or shipped — no change.');
             return;
+        }
+
+        // 1.4.5: the invoice must cover the order as it is NOW. The total can
+        // change after an invoice was made, and the earlier link stays payable.
+        if ($kind === 'paid') {
+            $problem = \Receivify::paidProblem($data, $order->getGrandTotal(), (string) $order->getOrderCurrencyCode());
+            if ($problem !== '') {
+                $kind = 'review';
+                $this->comment($order, 'Receivify: invoice ' . $invoiceId . ' was paid, but it does not cover this order ('
+                    . $problem . '). Do not ship. Needs a human.', $eventName === 'invoice.paid' && !$this->isSettled($order) ? Order::STATE_HOLDED : null);
+            }
         }
 
         switch ($kind) {
@@ -164,6 +176,16 @@ class OrderUpdater
                 $this->cancel($order, 'Receivify: invoice ' . $eventName . ' without payment.');
                 break;
 
+            case 'partial_forwarded':
+                // invoice.partial_forwarded: a part payment was forwarded. The
+                // invoice is NOT paid — note it, never invoice or release.
+                $this->comment($order, sprintf(
+                    'Receivify: a part payment was forwarded (%s of %s base units). The order is NOT paid. Needs a human.',
+                    isset($data['amount_received']) ? (string) $data['amount_received'] : '?',
+                    isset($data['amount_expected']) ? (string) $data['amount_expected'] : '?'
+                ));
+                break;
+
             case 'failed':
                 $action = $this->config->getEventAction('failed', $storeId);
                 if ($action === 'cancel') {
@@ -181,8 +203,8 @@ class OrderUpdater
         /*
          * Server-side hook (1.6.0): observe `receivify_payment_status` in your
          * module's etc/events.xml. Data: order (OrderInterface), status (the
-         * kind: paid, confirming, underpaid, underpaid_expired, expired,
-         * cancelled, failed), event (e.g. invoice.paid), data (the webhook's
+         * kind: paid, review (paid, but not enough for this order), confirming, underpaid, underpaid_expired, expired,
+         * cancelled, failed, partial_forwarded), event (e.g. invoice.paid), data (the webhook's
          * invoice). Dispatched after the order was updated.
          */
         if ($kind !== 'test' && $kind !== 'ignore') {
